@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <title>Cyber Ping Pong - AI Battle</title>
+    <style>
+        :root {
+            --bg: #05070a;
+            --panel: #10141d;
+            --neon: #39ff14;
+            --text: #cfd8dc;
+            --border: #263238;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex; align-items: center; justify-content: center;
+            min-height: 100vh; overflow: hidden;
+        }
+
+        .main-container { display: flex; gap: 20px; align-items: flex-start; }
+
+        canvas {
+            background: #000;
+            border: 3px solid var(--border);
+            border-radius: 8px;
+            box-shadow: 0 0 30px rgba(57, 255, 20, 0.1);
+        }
+
+        .side-panel { width: 200px; display: flex; flex-direction: column; gap: 15px; }
+        .panel-box {
+            background: var(--panel);
+            padding: 15px; border-radius: 12px;
+            border: 1px solid var(--border);
+        }
+
+        h3 { font-size: 11px; color: #666; text-transform: uppercase; margin-bottom: 5px; }
+        .score-display { font-size: 32px; font-weight: bold; color: var(--neon); }
+
+        .setting-item { margin-top: 10px; }
+        label { font-size: 11px; display: block; margin-bottom: 5px; color: #888; }
+        select, input { width: 100%; background: #1c2331; color: #fff; border: 1px solid var(--border); padding: 5px; border-radius: 4px; }
+
+        button {
+            width: 100%; padding: 15px; border: none; border-radius: 8px;
+            background: var(--neon); color: #000; font-weight: bold;
+            cursor: pointer; text-transform: uppercase; transition: 0.3s;
+        }
+        button:hover { filter: brightness(1.2); transform: scale(1.02); }
+        
+        .hint { font-size: 11px; color: #444; margin-top: 10px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+
+<div class="main-container">
+    <div class="side-panel">
+        <div class="panel-box">
+            <h3>Siz : AI</h3>
+            <div class="score-display"><span id="userScore">0</span> : <span id="aiScore">0</span></div>
+        </div>
+
+        <div class="panel-box">
+            <h3>Sozlamalar</h3>
+            <div class="setting-item">
+                <label>AI Qiyinligi</label>
+                <select id="aiLevel">
+                    <option value="0.05">Oson</option>
+                    <option value="0.1" selected>O'rtacha</option>
+                    <option value="0.2">Qiyin (Pro)</option>
+                </select>
+            </div>
+            <div class="setting-item">
+                <label>Koptok tezligi</label>
+                <input type="range" id="ballSpeed" min="5" max="15" value="7">
+            </div>
+        </div>
+
+        <button id="startBtn">START</button>
+        <p class="hint">Sichqonchani yuqoriga va pastga harakatlantiring.</p>
+    </div>
+
+    <canvas id="pong" width="600" height="400"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById("pong");
+    const ctx = canvas.getContext("2d");
+    const userScoreEl = document.getElementById("userScore");
+    const aiScoreEl = document.getElementById("aiScore");
+
+    let gameRunning = false;
+
+    // Ob'ektlar
+    const user = { x: 0, y: 150, w: 10, h: 80, color: "#39ff14", score: 0 };
+    const ai = { x: canvas.width - 10, y: 150, w: 10, h: 80, color: "#fff", score: 0 };
+    const ball = { x: canvas.width/2, y: canvas.height/2, radius: 7, speed: 7, dx: 5, dy: 5, color: "#39ff14" };
+
+    function drawRect(x, y, w, h, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, h);
+    }
+
+    function drawCircle(x, y, r, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI*2, false);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    function drawNet() {
+        for(let i=0; i <= canvas.height; i+=15) {
+            drawRect(canvas.width/2 - 1, i, 2, 10, "#263238");
+        }
+    }
+
+    // Harakatlanish (Sichqoncha bilan)
+    canvas.addEventListener("mousemove", (e) => {
+        let rect = canvas.getBoundingClientRect();
+        user.y = e.clientY - rect.top - user.h/2;
+    });
+
+    function resetBall() {
+        ball.speed = parseInt(document.getElementById("ballSpeed").value);
+        ball.x = canvas.width/2;
+        ball.y = canvas.height/2;
+        ball.dx = -ball.dx;
+    }
+
+    function update() {
+        if(!gameRunning) return;
+
+        ball.x += ball.dx;
+        ball.y += ball.dy;
+
+        // Devordan qaytish
+        if(ball.y + ball.radius > canvas.height || ball.y - ball.radius < 0) {
+            ball.dy = -ball.dy;
+        }
+
+        // Qaysi tomonga urilganini aniqlash
+        let player = (ball.x < canvas.width/2) ? user : ai;
+
+        if(collision(ball, player)) {
+            // Urilish burchagini hisoblash
+            let collidePoint = (ball.y - (player.y + player.h/2));
+            collidePoint = collidePoint / (player.h/2);
+            let angleRad = (Math.PI/4) * collidePoint;
+
+            let direction = (ball.x < canvas.width/2) ? 1 : -1;
+            ball.dx = direction * ball.speed * Math.cos(angleRad);
+            ball.dy = ball.speed * Math.sin(angleRad);
+            
+            ball.speed += 0.2; // Har zarbada tezlik ortadi
+        }
+
+        // AI harakati
+        let aiLevel = parseFloat(document.getElementById("aiLevel").value);
+        ai.y += (ball.y - (ai.y + ai.h/2)) * aiLevel;
+
+        // Ballarni hisoblash
+        if(ball.x - ball.radius < 0) {
+            ai.score++;
+            aiScoreEl.innerText = ai.score;
+            resetBall();
+        } else if(ball.x + ball.radius > canvas.width) {
+            user.score++;
+            userScoreEl.innerText = user.score;
+            resetBall();
+        }
+    }
+
+    function collision(b, p) {
+        p.top = p.y;
+        p.bottom = p.y + p.h;
+        p.left = p.x;
+        p.right = p.x + p.w;
+
+        b.top = b.y - b.radius;
+        b.bottom = b.y + b.radius;
+        b.left = b.x - b.radius;
+        b.right = b.x + b.radius;
+
+        return b.right > p.left && b.bottom > p.top && b.left < p.right && b.top < p.bottom;
+    }
+
+    function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawNet();
+        drawRect(user.x, user.y, user.w, user.h, user.color);
+        drawRect(ai.x, ai.y, ai.w, ai.h, ai.color);
+        drawCircle(ball.x, ball.y, ball.radius, ball.color);
+    }
+
+    function game() {
+        update();
+        render();
+    }
+
+    const framePerSecond = 50;
+    let loop;
+
+    document.getElementById("startBtn").addEventListener("click", () => {
+        if(!gameRunning) {
+            gameRunning = true;
+            user.score = 0; ai.score = 0;
+            userScoreEl.innerText = 0; aiScoreEl.innerText = 0;
+            resetBall();
+            if(loop) clearInterval(loop);
+            loop = setInterval(game, 1000/framePerSecond);
+        }
+    });
+</script>
+</body>
+</html>
